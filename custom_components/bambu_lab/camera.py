@@ -234,7 +234,32 @@ class BambuLabImageCamera(BambuLabEntity, Camera):
         # watching. Returning None fails the request instead.
         if not self._camera_enabled:
             return None
-        return self.coordinator.get_model().chamber_image.get_image()
+        image = self.coordinator.get_model().chamber_image.get_image()
+        return self._scaled(image, width)
+
+    def _scaled(self, image: bytes | None, width: int | None) -> bytes | None:
+        """casa: honour ?width= on camera_proxy. The A1 frame is 1680x1080 (~160 kB) and a
+        dashboard tile needs a fraction of that; scaling here saves the bandwidth of every viewer.
+        The last scaled frame is kept so several viewers of the same frame cost one resize."""
+        if not image or not width or width <= 0:
+            return image
+        key = (hash(image), width)
+        cached = getattr(self, "_scaled_cache", None)
+        if cached and cached[0] == key:
+            return cached[1]
+        try:
+            with Image.open(BytesIO(image)) as img:
+                if img.width <= width:
+                    return image
+                img.draft("RGB", (width, width))  # lets the JPEG decoder downscale cheaply
+                img.thumbnail((width, width * img.height // img.width + 1))
+                buf = BytesIO()
+                img.convert("RGB").save(buf, format="JPEG", quality=78)
+        except Exception as err:  # a bad frame must not break the camera
+            LOGGER.debug("camera: could not scale frame: %s", err)
+            return image
+        self._scaled_cache = (key, buf.getvalue())
+        return self._scaled_cache[1]
 
     @property
     def available(self) -> bool:
