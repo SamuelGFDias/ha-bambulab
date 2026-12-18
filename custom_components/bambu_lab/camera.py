@@ -243,7 +243,7 @@ class BambuLabImageCamera(BambuLabEntity, Camera):
         The last scaled frame is kept so several viewers of the same frame cost one resize."""
         if not image or not width or width <= 0:
             return image
-        key = (hash(image), width)
+        key = (hash(bytes(image)), width)
         cached = getattr(self, "_scaled_cache", None)
         if cached and cached[0] == key:
             return cached[1]
